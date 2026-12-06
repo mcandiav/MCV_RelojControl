@@ -8,6 +8,8 @@ Toda informacion relevante de documentos sueltos del directorio `cronometro/` qu
 
 | Fecha | Cambio realizado | Motivo | Impacto | Seccion afectada |
 |---|---|---|---|---|
+| 2026-12-05 | Se cierra documentalmente el hotfix Import OT para cierres programados/colectivos: el builder `buildActualsPayloadForStopEvent` debe aceptar eventos stop-like (`STOP` y `AUTO_STOP_SHIFT_END`) via `isStopLikeEventType`. Producto en rama `V5`: V6.1.1; la misma correccion vive en `V6` como V6.2.1. Validado en SB (cierre con `itemCount>0`; STOP individual intacto). Rol: Arquitecto (norma) / Programador (implementacion). | Regresion desde 2026-08-04: el cierre genera `AUTO_STOP_SHIFT_END` pero el builder solo aceptaba `STOP` → `PUSH_IMPORT_OT` SUCCESS con `itemCount: 0`. ZIM400 no afectado. | Norma vigente de payload `stop_segment` stop-like; sin cambio de delta, contratos NetSuite ni ZIM400; sin recuperacion historica. Gobernanza de ramas `V5` (PR/hotfix) vs `V6` (mejoras). | Integracion NetSuite IN, Flujo oficial de sincronizacion, Decisiones cerradas, Estado actual, Ramas |
+| 2026-08-04 | Registro documental retrospectivo (Arquitecto, 2026-12-05): el commit `d793c83` cambio `PUSH_IMPORT_OT` del cierre operational de `buildActualsPayload()` / `operational_accum` a `buildActualsPayloadFromShiftStopEvents` / `stop_segment`. Ese cambio de codigo no fue anotado en README el mismo dia; la entrada del 04/08 solo documento campos aditivos ZIM y afirmo no modificar `import_ot`. | Alinear tramos ZIM e Import OT tras la regla de delta por STOP del 31/07 (OT18905 / V6.0.0). | Dejo latente el filtro `=== 'STOP'` sobre eventos `AUTO_STOP_SHIFT_END` del cierre → omision silenciosa hacia Import OT desde esa fecha. | Flujo oficial de sincronizacion, Integracion NetSuite IN, Decisiones cerradas |
 | 2026-08-12 | Se define retencion de `Log Usuarios` por 30 dias mediante archivo previo al wipe del pull+replace: tabla `timer_events_archive`, consulta unificada vivo+archivo en la misma pestana, purge de filas >30 dias en cada sync. Rol: Arquitecto. | El pull+replace borra toda `timer_events` y el reporte queda vacio; se necesita historial informal reciente sin Nextcloud ni NetSuite. | Backend: archivar antes de destroy, modelo nuevo, endpoint Log Usuarios lee vivo+archivo. Front: misma pestana. Sin cambio de contrato NetSuite ni payload. | Reporte Log Usuarios V5.3, Base de datos, Flujo oficial de sincronizacion, Decisiones cerradas |
 | 2026-07-14 | Se cierra la definicion de la advertencia por operaciones anteriores pendientes: regla de finalizacion, alcance completo de la OT, contrato HTTP `409 PREVIOUS_OPERATIONS_PENDING`, override auditado y prioridad de entrega. | Reducir errores de seleccion de operacion y eliminar ambiguedades para la implementacion. | Validacion obligatoria en backend sobre todas las secuencias anteriores de la OT, confirmacion en frontend y trazabilidad en `timer_events.details_json`. Sin tabla nueva ni cambios en NetSuite, Saved Search OUT, RESTlet, import_ot, ZIM400 o payload de sincronizacion. | Requisitos funcionales de UI y operacion, Auditoria operativa, timer_events |
 | 2026-06-26 | Se define nuevo reporte administrativo `Log Usuarios` V5.3 con filtros visibles, ordenamiento por columnas y paginacion para auditar acciones Play, Pause y Stop sobre OT's. | Dar trazabilidad operativa por usuario, OT, operacion, fecha/hora y accion ejecutada en el cronometro. | Cambio en frontend y backend de Cronometro; usa `timer_events` como fuente interna. Sin impacto en NetSuite, Saved Search OUT, RESTlet, import_ot, ZIM400 ni payload de sincronizacion. | Reportes administrativos, Auditoria operativa, timer_events |
@@ -55,6 +57,8 @@ Toda informacion relevante de documentos sueltos del directorio `cronometro/` qu
 - Fuente de verdad operativa: NetSuite.
 - Flujo operativo final base: `Stop -> Push -> Gate Import OT -> Pull(+replace)`.
 - Cierre programado operational: debe usar un unico `sync_run` con `STOP_BATCH -> PUSH_IMPORT_OT -> PUSH_ZIM400 -> GATE_IMPORT_OT -> GATE_ZIM400_STATUS -> PULL`, evitando cualquier doble publicacion de actuals hacia `import_ot`.
+- `PUSH_IMPORT_OT` del cierre operational usa payload por tramo (`stop_segment`) via `buildActualsPayloadForStopEvent`; debe aceptar `STOP` y `AUTO_STOP_SHIFT_END` (hotfix V6.1.1). El STOP individual (`v4_stop_queue`) sigue el mismo builder.
+- Ramas: `V5` = linea de produccion/hotfix (p. ej. V6.1.1); `V6` = linea de mejoras (p. ej. V6.2.1+). La rama no es la version de producto.
 - Usuarios vigentes: solo los creados y administrados desde Cronometro. No se permite carga automatica desde `usuarios.txt`, seeds, archivos estaticos ni scripts de arranque.
 
 ## Principios rectores
@@ -2227,6 +2231,16 @@ Decision objetivo para V4. El STOP genera un pendiente persistente y un worker/s
 ### Cierre programado operational con ZIM400
 
 Decision cerrada 2026-06-04. El cierre programado debe publicar a `import_ot` y ZIM400 dentro de un unico `sync_run` operational. No debe reutilizar el flujo completo `v4_stop_queue` cuando este reprocesa la misma operacion y vuelve a ejecutar `PUSH_IMPORT_OT`. Para cierre programado, ZIM400 se incorpora como etapa `PUSH_ZIM400` del mismo flujo operational, con idempotencia, log y estado independiente por destino. El resultado esperado es un solo flujo confiable, sin doble publicacion de actuals y con `PULL` posterior a los gates definidos.
+
+### Import OT por tramo stop-like (cierre y STOP unitario)
+
+Decision arquitectonica vigente (cierre documental 2026-12-05), que consolida V6.0.0 (2026-07-31), el cambio de codigo del 2026-08-04 y el hotfix V6.1.1:
+
+1. El STOP unitario (worker V4/V5) publica a `import_ot` solo el delta del tramo (`selectEventsForStopSegment`); TEK suma cada aporte. Queda prohibido reenviar el acumulado historico del timer (incidente OT18905).
+2. El cierre operational vigente arma `PUSH_IMPORT_OT` por eventos de cierre (`payload_source: stop_segment`) mediante `buildActualsPayloadFromShiftStopEvents` → `buildActualsPayloadForStopEvent`. Ya no es el modelo de acumulado operacional global (`operational_accum`) al cierre.
+3. Criterio normativo de aceptacion de eventos: stop-like = `STOP` | `AUTO_STOP_SHIFT_END` (`isStopLikeEventType`). El cierre programado/colectivo emite `AUTO_STOP_SHIFT_END`; rechazarlo produce omision silenciosa (`itemCount: 0` + SUCCESS) con ZIM400 operativo.
+4. ZIM400 es publisher independiente: el hotfix Import OT no altera su contrato ni su payload.
+5. Gobernanza de ramas: `V5` sostiene la linea desplegable a produccion/hotfix; `V6` sostiene mejoras. El nombre de rama no es version de producto.
 
 ### Version unica SB/PROD
 
