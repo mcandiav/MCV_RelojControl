@@ -23,7 +23,7 @@ function readVersionFile() {
 
 /** Product version (not Git hash). Prefer env, then VERSION file, then fallback. */
 const APP_RELEASE = String(
-  process.env.APP_RELEASE || readVersionFile() || 'V6.2.0'
+  process.env.APP_RELEASE || readVersionFile() || 'V6.2.1'
 ).trim();
 
 const APP_GIT = String(

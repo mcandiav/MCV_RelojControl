@@ -1,7 +1,11 @@
 const { Op } = require('sequelize');
 const WorkOrderOperation = require('../../models/work_order_operation');
 const TimerEvent = require('../../models/timer_event');
-const { computeTotalsFromEvents, selectEventsForStopSegment } = require('../../lib/timerEventTotals');
+const {
+  computeTotalsFromEvents,
+  selectEventsForStopSegment,
+  isStopLikeEventType
+} = require('../../lib/timerEventTotals');
 const { getNetsuiteConfig } = require('./config');
 
 /**
@@ -162,7 +166,7 @@ async function buildActualsPayloadForStopEvent({ operationId, stopEventId } = {}
   if (!stopEvent || Number(stopEvent.work_order_operation_id) !== opId) {
     return { items: [] };
   }
-  if (String(stopEvent.event_type || '').toUpperCase() !== 'STOP') {
+  if (!isStopLikeEventType(stopEvent.event_type)) {
     return { items: [] };
   }
 
