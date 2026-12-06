@@ -14,3 +14,20 @@ NETSUITE_ENV_LOCAL.md
 # Herramientas / artefactos locales
 .tools/
 certs/
+node_modules/
+dist/
+build/
+.venv/
+venv/
+__pycache__/
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+Thumbs.db
+.DS_Store
+.claude/worktrees/
+QA/
